@@ -78,6 +78,7 @@ public final class PornFilterEngine {
     /** "View anyway": show this post from now on. */
     public void reveal(String postId) {
         revealed.add(postId);
+        hiddenByFilter.add(postId); // only a hidden post can be revealed; it never counts toward a quota afterwards
     }
 
     public boolean isRevealed(String postId) {
@@ -95,10 +96,12 @@ public final class PornFilterEngine {
      */
     public Decision evaluate(PostSnapshot item, ScanPlanner.PostLookup lookup, boolean mayBlock) {
         ScanPlan plan = ScanPlanner.plan(item, lookup);
-        boolean hide;
         Decision d = decide(plan, item, mayBlock);
-        hide = !d.visible();
-        if (item != null && item.id != null && (hide || d.verdict == Verdict.SHOW_REVEALED)) hiddenByFilter.add(item.id);
+        // Only posts the filter actually flagged are remembered. A post that was merely waiting for its scan and then
+        // came back clean was never hidden by the filter, so it must still count toward a quota when displayed.
+        if (item != null && item.id != null && (d.verdict == Verdict.HIDE_LOCAL || d.verdict == Verdict.HIDE_SCORE)) {
+            hiddenByFilter.add(item.id);
+        }
         return d;
     }
 
@@ -243,6 +246,20 @@ public final class PornFilterEngine {
             return;
         }
         throw new ScanFailure(e);
+    }
+
+    /** Waits (bounded) for every scan currently in flight; lets a caller start scans for a whole batch, then wait once. */
+    public void awaitPending(long timeoutMs) {
+        long deadline = clockMs.getAsLong() + timeoutMs;
+        for (Future<?> f : new ArrayList<>(inFlight.values())) {
+            long left = deadline - clockMs.getAsLong();
+            if (left <= 0) return;
+            try {
+                f.get(left, TimeUnit.MILLISECONDS);
+            } catch (Exception ignored) {
+                // still running or failed: the affected items stay hidden
+            }
+        }
     }
 
     /** Distinct post ids hidden by the filter so far (diagnostics and quota exclusion). */

@@ -313,6 +313,22 @@ public class PornFilterEngineTest {
         assertTrue("filter-hidden posts never count toward a quota, even after View anyway", e.wasHiddenByFilter("1"));
     }
 
+    @Test public void aPostThatWasOnlyPendingAndThenCameBackCleanIsNotConsideredHiddenByTheFilter() throws Exception {
+        PornFilterEngine e = engine();
+        PostSnapshot p = post(Fixtures.canonical("1", "hello", "null"), null);
+        assertEquals(PornFilterEngine.Verdict.HIDE_PENDING, e.evaluate(p, NO_LOOKUP, false).verdict);
+        e.awaitPending(3000);
+        assertEquals(PornFilterEngine.Verdict.SHOW, e.evaluate(p, NO_LOOKUP, false).verdict);
+        assertFalse("it never showed a flag, so it still counts toward quotas", e.wasHiddenByFilter("1"));
+    }
+
+    @Test public void aFlaggedPostIsRememberedAsHiddenByTheFilter() {
+        PornFilterEngine e = engine();
+        e.evaluate(post(Fixtures.canonical("1", "porn", "null"), null), NO_LOOKUP, true);
+        assertTrue(e.wasHiddenByFilter("1"));
+        assertTrue(e.hiddenIds().contains("1"));
+    }
+
     @Test public void aPostThatAlsoAppearsOnItsOwnIsScannedOnce() {
         PornFilterEngine e = engine();
         String shared = Fixtures.canonical("200", "shared", "null");
