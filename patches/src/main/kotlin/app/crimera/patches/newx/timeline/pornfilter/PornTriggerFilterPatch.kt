@@ -13,7 +13,7 @@ import app.morphe.patcher.patch.bytecodePatch
 
 /**
  * Opt-in. A thin patch: the offline word list, the Gemini/Cloudflare scanning, caching and fail-closed rules all live
- * in the extension (`pornfilter/*`). It installs the shared hooks and the text accessors, and registers the settings
+ * in the extension (the `pornfilter` package). It installs the shared hooks and the text accessors, and registers the settings
  * screen (whose registration is the extension's signal that this patch was applied).
  */
 @Suppress("unused")

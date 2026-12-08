@@ -11,7 +11,7 @@ import app.crimera.patches.settings.settingStrings
 import app.morphe.patcher.patch.bytecodePatch
 
 /**
- * Opt-in. A thin patch: all logic lives in the extension (`timeline/PipelineStage`, `quota/*`). It only makes sure the
+ * Opt-in. A thin patch: all logic lives in the extension (the `PipelineStage` class and the `quota` package). It only makes sure the
  * shared timeline hook and the timeline-context hook are installed, and registers the settings screen, whose
  * registration is also how the extension knows this patch was applied.
  */

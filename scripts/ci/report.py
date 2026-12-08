@@ -39,6 +39,14 @@ def main() -> int:
     for path in sorted(glob.glob("dist/*") + glob.glob("out/*.apk")):
         lines.append(f"- artifact `{path}`: {os.path.getsize(path)/1e6:.1f} MB, sha256 `{sha(path)[:16]}...`")
     failed = any(v not in ("success", "skipped") for k, v in os.environ.items() if k.startswith("OUTCOME_"))
+    import re
+    for log in sorted(glob.glob("*.log")):
+        try:
+            errs = [l.rstrip() for l in open(log, errors="replace") if re.search(r"(error:|^e: |Syntax error|What went wrong|FAILED|Unresolved reference|cannot find symbol|warning: \\[)", l)]
+        except OSError:
+            errs = []
+        if errs and failed:
+            lines += ["", f"<details open><summary>compiler/Gradle errors in {log} ({len(errs)} lines)</summary>", "", "```", "\n".join(errs[:80]), "```", "</details>"]
     for log in sorted(glob.glob("*.log") + glob.glob("out/*.log") + glob.glob("emu/*.txt")):
         lines += ["", f"<details><summary>{'tail of ' if failed else ''}{log}</summary>", "", "```", tail(log, 70 if failed else 25).rstrip(), "```", "</details>"]
     body = "\n".join(lines)[:60000]
