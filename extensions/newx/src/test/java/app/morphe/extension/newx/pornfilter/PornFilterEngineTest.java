@@ -116,7 +116,7 @@ public class PornFilterEngineTest {
         PornFilterEngine.Config cfg = new PornFilterEngine.Config();
         cfg.waitMs = 5000;
         cfg.backoffBaseMs = 1000;
-        return new PornFilterEngine(MATCHER, store, new ModelRouter(gemini, clef, omni), media, pool, clock::get, cfg);
+        return new PornFilterEngine(() -> MATCHER, store, new ModelRouter(gemini, clef, omni), media, pool, clock::get, cfg);
     }
 
     private static PostSnapshot post(String canonical, String quotedCanonical) {
@@ -362,7 +362,7 @@ public class PornFilterEngineTest {
                     new CloudflareDecisionClient(mock.base(), "clef", () -> "t", () -> "a", http, 3000),
                     new CloudflareDecisionClient(mock.base(), "clef-omni", () -> "t", () -> "a", http, 3000));
             PornFilterEngine.Config cfg = new PornFilterEngine.Config();
-            PornFilterEngine e = new PornFilterEngine(MATCHER, new PYesStore.Memory(), router, media, pool, clock::get, cfg);
+            PornFilterEngine e = new PornFilterEngine(() -> MATCHER, new PYesStore.Memory(), router, media, pool, clock::get, cfg);
 
             assertEquals(PornFilterEngine.Verdict.SHOW, e.evaluate(videoPost(90_000), NO_LOOKUP, true).verdict);
             assertEquals("~90 s: two section requests", 2, mock.log.size());

@@ -15,6 +15,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 /**
  * Decides whether a timeline item may be shown. Order: the offline keyword list first (a hit counts as P(yes)=1.0,
@@ -51,7 +52,7 @@ public final class PornFilterEngine {
         long retryAtMs;
     }
 
-    private final KeywordMatcher matcher;
+    private final Supplier<KeywordMatcher> matcher;
     private final PYesStore store;
     private final ModelRouter router;
     private final MediaSource media;
@@ -64,7 +65,7 @@ public final class PornFilterEngine {
     private final Set<String> revealed = Collections.newSetFromMap(new ConcurrentHashMap<>());
     private final Set<String> hiddenByFilter = Collections.newSetFromMap(new ConcurrentHashMap<>());
 
-    public PornFilterEngine(KeywordMatcher matcher, PYesStore store, ModelRouter router, MediaSource media,
+    public PornFilterEngine(Supplier<KeywordMatcher> matcher, PYesStore store, ModelRouter router, MediaSource media,
                             ExecutorService executor, LongSupplier clockMs, Config config) {
         this.matcher = matcher;
         this.store = store;
@@ -108,7 +109,7 @@ public final class PornFilterEngine {
     private Decision decide(ScanPlan plan, PostSnapshot item, boolean mayBlock) {
         if (item != null && item.id != null && revealed.contains(item.id)) return new Decision(Verdict.SHOW_REVEALED, 0);
         for (String text : plan.localTexts) {
-            if (matcher.match(text).isHit()) return new Decision(Verdict.HIDE_LOCAL, 1.0);
+            if (matcher.get().match(text).isHit()) return new Decision(Verdict.HIDE_LOCAL, 1.0);
         }
         List<Future<?>> started = new ArrayList<>();
         schedule(plan, started);

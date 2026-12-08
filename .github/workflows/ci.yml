@@ -1,0 +1,179 @@
+name: ci
+
+on:
+  push:
+    branches: [feat/daily-quota-porn-filter]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Publish the .mpp and patched APK to this release tag (optional)"
+        required: false
+        default: ""
+      run_emulator:
+        description: "Run the emulator smoke test"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  packages: read
+  issues: write
+
+env:
+  REPORT_ISSUE: "1"
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  build:
+    name: build + unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: burrunan/gradle-cache-action@v3
+      - name: Build patches (.mpp)
+        id: build
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: set -o pipefail; ./gradlew clean buildAndroid 2>&1 | tee build.log
+      - name: Collect .mpp
+        if: steps.build.outcome == 'success'
+        run: mkdir -p dist && cp patches/build/libs/*.mpp dist/ && ls -la dist
+      - name: Unit tests
+        id: tests
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: set -o pipefail; ./gradlew test --continue 2>&1 | tee tests.log
+      - uses: actions/upload-artifact@v4
+        if: steps.build.outcome == 'success'
+        with:
+          name: mpp
+          path: dist/*.mpp
+      - name: Report
+        if: always()
+        env:
+          OUTCOME_BUILD: ${{ steps.build.outcome }}
+          OUTCOME_TESTS: ${{ steps.tests.outcome }}
+        run: python3 scripts/ci/report.py build
+      - name: Fail the job if build or tests failed
+        if: steps.build.outcome != 'success' || steps.tests.outcome != 'success'
+        run: exit 1
+
+  patch:
+    name: patch the real 12.41.0 APK
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: mpp
+          path: dist
+      - name: Fetch clean APK bundle, Morphe CLI and APKEditor
+        id: fetch
+        env:
+          GH_TOKEN: ${{ secrets.CLEAN_APK_TOKEN }}
+        run: |
+          set -e
+          mkdir -p work out
+          gh release download 1.0 --repo LavaStoneYT/Twitter-Patch-Morphe-Project- --pattern '*.apkm' --dir work
+          gh release download --repo MorpheApp/morphe-desktop --pattern 'morphe-desktop-*-all.jar' --dir work
+          gh release download --repo REAndroid/APKEditor --pattern 'APKEditor-*.jar' --dir work
+          mv work/morphe-desktop-*-all.jar work/morphe-cli.jar
+          ls -la work
+      - name: Merge the split APKs into one APK
+        id: merge
+        run: |
+          set -e
+          cd work
+          if ! java -jar APKEditor-*.jar m -i *.apkm -o merged.apk; then
+            echo "direct merge failed; retrying from an extracted folder"
+            mkdir -p splits && unzip -q *.apkm -d splits
+            java -jar APKEditor-*.jar m -i splits -o merged.apk
+          fi
+          ls -la merged.apk
+      - name: Patch - baseline (existing patches only)
+        id: baseline
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          MPP=$(ls dist/*.mpp | head -1)
+          java -Xmx3g -jar work/morphe-cli.jar patch -p "$MPP" --keystore work/Morphe.keystore --exclusive \
+            -e "NewX: Remove ads" -e "NewX: Hide who to follow" -e "NewX: Filter posts by keyword" \
+            --force -o out/baseline.apk -- work/merged.apk 2>&1 | tee out/baseline.log
+      - name: Patch - existing patches plus daily quota and porn-trigger filter
+        id: patched
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          MPP=$(ls dist/*.mpp | head -1)
+          java -Xmx3g -jar work/morphe-cli.jar patch -p "$MPP" --keystore work/Morphe.keystore --exclusive \
+            -e "NewX: Remove ads" -e "NewX: Hide who to follow" -e "NewX: Filter posts by keyword" \
+            -e "NewX: Daily post quota" -e "NewX: Porn-trigger filter" \
+            --striplibs=arm64-v8a --force -o out/patched.apk -- work/merged.apk 2>&1 | tee out/patched.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: patched
+          path: |
+            out/patched.apk
+            out/*.log
+      - name: Publish to a release
+        if: github.event.inputs.release_tag != '' && steps.patched.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.release_tag }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "Built by CI run $GITHUB_RUN_ID" --target "$GITHUB_SHA"
+          gh release upload "$TAG" dist/*.mpp out/patched.apk --clobber
+      - name: Report
+        if: always()
+        env:
+          OUTCOME_FETCH: ${{ steps.fetch.outcome }}
+          OUTCOME_MERGE: ${{ steps.merge.outcome }}
+          OUTCOME_PATCH_BASELINE: ${{ steps.baseline.outcome }}
+          OUTCOME_PATCH_WITH_NEW_PATCHES: ${{ steps.patched.outcome }}
+        run: python3 scripts/ci/report.py patch
+      - name: Fail the job if patching failed
+        if: steps.baseline.outcome != 'success' || steps.patched.outcome != 'success'
+        run: exit 1
+
+  emulator:
+    name: emulator smoke test (ARM translation)
+    needs: patch
+    if: github.event_name == 'push' || github.event.inputs.run_emulator == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: patched
+          path: out
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm || true
+          ls -l /dev/kvm || echo "NO /dev/kvm on this runner"
+      - uses: reactivecircus/android-emulator-runner@v2
+        id: emu
+        continue-on-error: true
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash scripts/ci/emulator_smoke.sh out/patched.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator
+          path: emu/
+      - name: Report
+        if: always()
+        env:
+          OUTCOME_EMULATOR: ${{ steps.emu.outcome }}
+        run: python3 scripts/ci/report.py emulator

@@ -34,6 +34,10 @@ final class PipelineStage {
 
         /** Side effect: show or hide the end card for a surface. */
         void endCard(Surface surface, boolean show);
+
+        /** A post was flagged by the filter (never called for posts that are merely still being scanned). */
+        default void flagged(String postId, String snippet) {
+        }
     }
 
     /** List helpers that production backs with NewXTimelineFilter (immutable-list rebuild, Who-to-follow id check). */
@@ -70,7 +74,11 @@ final class PipelineStage {
             for (PostSnapshot s : snapshotOf.values()) engine.evaluate(s, lookup, false);
             if (host.mayBlock()) engine.awaitPending(host.scanWaitMs());
             for (Map.Entry<Object, PostSnapshot> e : snapshotOf.entrySet()) {
-                visible.put(e.getKey(), engine.evaluate(e.getValue(), lookup, false).visible());
+                PornFilterEngine.Decision d = engine.evaluate(e.getValue(), lookup, false);
+                visible.put(e.getKey(), d.visible());
+                if (d.verdict == PornFilterEngine.Verdict.HIDE_LOCAL || d.verdict == PornFilterEngine.Verdict.HIDE_SCORE) {
+                    host.flagged(e.getValue().id, e.getValue().text);
+                }
             }
         }
 

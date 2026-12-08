@@ -127,6 +127,23 @@ public final class NewXTimelineFilter {
 
     /** Applies all selected timeline filters in one traversal of the immutable item tree. */
     public static Object filterTimelineItems(Object timelineItems) {
+        return TimelinePipeline.process(filterBuiltIns(timelineItems));
+    }
+
+    /** Package-private views of internals for {@link TimelinePipeline}; the private originals stay untouched. */
+    static TimelineModelAccess modelAccess() {
+        return PRODUCTION_MODEL_ACCESS;
+    }
+
+    static Object rebuildImmutable(List<Object> items) {
+        return immutableList(items);
+    }
+
+    static boolean whoToFollowEntryId(String entryId) {
+        return isWhoToFollowEntryId(entryId);
+    }
+
+    private static Object filterBuiltIns(Object timelineItems) {
         if (timelineItems == null) return null;
 
         boolean filterPromotedItems = readBooleanSetting(

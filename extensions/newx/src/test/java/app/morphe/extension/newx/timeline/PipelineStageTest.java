@@ -119,7 +119,7 @@ public class PipelineStageTest {
             @Override public ModelClient.Media image(String url) { return new ModelClient.Media("image/jpeg", new byte[1]); }
             @Override public ModelClient.Media videoSection(app.morphe.extension.newx.pornfilter.MediaRef r, app.morphe.extension.newx.pornfilter.VideoRouting.Section s) { return new ModelClient.Media("video/mp4", new byte[1]); }
         };
-        return new PornFilterEngine(m, new PYesStore.Memory(), new ModelRouter(c, c, c), noMedia, pool, System::currentTimeMillis, new PornFilterEngine.Config());
+        return new PornFilterEngine(() -> m, new PYesStore.Memory(), new ModelRouter(c, c, c), noMedia, pool, System::currentTimeMillis, new PornFilterEngine.Config());
     }
 
     private PipelineStage.Host host(PornFilterEngine engine, boolean quota) {
